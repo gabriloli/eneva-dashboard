@@ -407,11 +407,12 @@ footer p{max-width:62ch}
         <div class="sec-num">02</div>
         <div>
           <h2>Cronograma de vencimentos</h2>
-          <p>Volume de emissão a vencer por ano, por série (R$ milhões) — cada bloco da barra é uma série, identificada pelo código e pelo volume; acima da barra, o total do ano.</p>
+          <p>Amortizações a vencer por ano, por série (R$ milhões), pelo calendário de cada escritura: as séries que amortizam em parcelas aparecem em mais de um ano. Cada bloco da barra é a parcela de uma série, identificada pelo código e pelo valor; acima da barra, o total do ano.</p>
         </div>
       </div>
     </div>
-    <div class="chart-wrap h340"><canvas id="matChart" role="img" aria-label="Gráfico de barras: vencimentos por ano"></canvas></div>
+    <div class="chart-wrap h340"><canvas id="matChart" role="img" aria-label="Gráfico de barras: amortizações por ano"></canvas></div>
+    <p class="note" style="margin-top:12px">Parcelas calculadas sobre o volume de emissão, sem correção pelo IPCA, e só as que ainda não foram pagas (a 1ª parcela da ENEV13, de dez/2025, já saiu). Calendários: escrituras no Credit Guide, lidas em 03/11/2026. A escritura da CESE32 não está no Credit Guide: amortização anual a partir de 15/09/2029 (Mais Retorno), em duas parcelas iguais por premissa.</p>
   </section>
 
   <div class="grid2">
@@ -1790,8 +1791,27 @@ const sectorBps = (g, d) => { const t = SECTOR_SPREAD[g] || SECTOR_SPREAD.IPCA; 
 const curveSector = g => BONDS.filter(b => b.idx === g && (g === 'DI' || b.ntnbRate != null))
   .sort((a, b) => a.duration - b.duration)
   .map(b => ({x: b.duration, y: (g === 'IPCA' ? b.ntnbRate : 0) + sectorBps(g, b.duration) / 100, sector: true}));
+/* 02 · cronograma de amortizações: parcelas de cada série pelo calendário da escritura (ESCR.am = [data, % do saldo]),
+   sobre o volume de emissão, só as que vencem depois da data da marcação. O ESCR é declarado mais abaixo: no 1º desenho
+   cada série entra inteira no vencimento, e o gráfico é redesenhado logo depois do ESCR (amReady), antes da tela pintar.
+   CESE32: escritura fora do Credit Guide — amortização anual a partir de 15/09/2029 (Mais Retorno, lido em 03/12/2026);
+   os percentuais não são publicados: duas parcelas iguais, por premissa. */
+let amReady = false;
+const AM_EXTRA = {CESE32: [['15/09/2029', 0.5], ['15/09/2030', 1]]};
+const dkey = s => { const p = s.split('/'); return +p[2] * 1e4 + +p[1] * 100 + +p[0]; };
+const amortRows = b => {
+  const e = amReady ? ESCR[b.codigo] : null;
+  const am = (e && e.am) || (amReady && AM_EXTRA[b.codigo]) || [[b.venc, 1]];
+  const ref = dkey(SNAP_REF), out = [];
+  let B = 1;
+  am.forEach(([d, p], i) => {
+    const v = B * p; B -= v;
+    if (dkey(d) > ref) out.push({y: +d.split('/')[2], mi: v * (b.volEmissao || 0) / 1e6, k: i + 1, n: am.length});
+  });
+  return out;
+};
 const yearRange = () => {
-  const ys = BONDS.map(b => b.vencAno);
+  const ys = [].concat.apply([], BONDS.filter(b => b.volEmissao).map(b => amortRows(b).map(r => r.y)));
   const out = [];
   for (let y = Math.min.apply(null, ys); y <= Math.max.apply(null, ys); y++) out.push(y);
   return out;
@@ -1800,9 +1820,14 @@ const sumY = (g, y) => BONDS.filter(b => b.idx === g && b.vencAno === y)
   .reduce((s, b) => s + (b.volEmissao || 0), 0) / 1e6;
 const matSets = ys => BONDS.filter(b => b.volEmissao)
   .slice().sort((a, b) => (a.idx === b.idx ? 0 : (a.idx === 'IPCA' ? -1 : 1)) || b.volEmissao - a.volEmissao)
-  .map(b => ({label: b.codigo, idx: b.idx, data: ys.map(y => y === b.vencAno ? b.volEmissao / 1e6 : null),
-              backgroundColor: b.idx === 'IPCA' ? C.teal : C.orange, borderColor: '#fff', borderWidth: 1,
-              borderSkipped: false}));
+  .map(b => {
+    const rs = amortRows(b), at = y => rs.filter(r => r.y === y);
+    return {label: b.codigo, idx: b.idx, n: rs.length ? rs[0].n : 1,
+            parc: ys.map(y => at(y).map(r => r.k + 'ª de ' + r.n).join(' e ')),
+            data: ys.map(y => { const r = at(y); return r.length ? r.reduce((s, x) => s + x.mi, 0) : null; }),
+            backgroundColor: b.idx === 'IPCA' ? C.teal : C.orange, borderColor: '#fff', borderWidth: 1,
+            borderSkipped: false};
+  });
 const varRows = () => BONDS.filter(b => b[period] != null)
   .map(b => ({c: b.codigo, v: Math.round(b[period] * 100)}))
   .sort((a, b) => b.v - a.v);
@@ -1982,7 +2007,7 @@ function buildCharts() {
       interaction: {mode: 'index', intersect: false},
       scales: {
         x: {stacked: true, grid: {display: false}},
-        y: {stacked: true, title: axTitle('Volume da emissão (R$ milhões)'), grace: '10%',
+        y: {stacked: true, title: axTitle('Amortização (R$ milhões)'), grace: '10%',
             grid: {color: C.grid}, ticks: {callback: v => int0(v)}}
       },
       plugins: {
@@ -1993,8 +2018,9 @@ function buildCharts() {
         }},
         tooltip: tt({filter: it => it.raw != null, itemSort: (a, b) => b.datasetIndex - a.datasetIndex,
           callbacks: {
-          title: it => 'Vencimentos em ' + it[0].label,
-          label: it => it.dataset.label + ' (' + it.dataset.idx + '): R$ ' + int0(it.parsed.y) + ' mi',
+          title: it => 'Amortizações em ' + it[0].label,
+          label: it => it.dataset.label + ' (' + it.dataset.idx + '): R$ ' + int0(it.parsed.y) + ' mi' +
+                       (it.dataset.n > 1 ? ' · parcela ' + it.dataset.parc[it.dataIndex] : ' · parcela única'),
           footer: it => 'Total no ano: R$ ' + int0(it.reduce((s, x) => s + x.parsed.y, 0)) + ' mi'
         }})
       }
@@ -2203,6 +2229,10 @@ const ESCR = {
   ENEVD0: {c: 1.15,   em: '15/04/2024', m: [4, 10], j1: '15/10/2024', am: [['15/04/2030', 0.5], ['15/04/2031', 1]],
            call: {t: 'premio', ini: '16/04/2027', p: [['15/04/2031', 0.30]]}}
 };
+
+/* 02 · cronograma: com o ESCR disponível, redesenha o gráfico pelas parcelas de amortização das escrituras */
+amReady = true;
+if (hasChart && matChart) { const ys = yearRange(); matChart.data.labels = ys; matChart.data.datasets = matSets(ys); matChart.update('none'); }
 
 /* calendário de dias úteis (feriados nacionais da ANBIMA; 20/11 a partir de 2024). Datas = dias desde 01/01/1970 (UTC). */
 const YD = (() => {
