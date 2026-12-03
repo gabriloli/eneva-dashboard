@@ -3406,9 +3406,9 @@ const COLS = [
   {k: 'spreadOver', l: 'Spread',          tt: 'Spread s/ NTN-B de referência (IPCA) ou s/ DI, e variação em 30 dias',
       f: b => v2(bpsTxt(b.spreadOver), b.var30), s: b => b.spreadOver},
   {k: 'cv',        l: 'Compra / venda',  f: b => b.compra == null && b.venda == null ? '—' : nbr(b.compra, 2) + ' / ' + nbr(b.venda, 2), s: b => b.compra},
-  {k: 'pu',        l: 'PU (R$)',         f: b => nbr(b.pu, 2),         s: b => b.pu},
   {k: 'outst',     l: 'Outstanding (R$ mi)', tt: 'Saldo da dívida a mercado: PU de mercado × quantidade em mercado',
       f: b => b.pu != null && b.qtdMercado != null ? int0(b.pu * b.qtdMercado / 1e6) : '—', s: b => b.pu != null && b.qtdMercado != null ? b.pu * b.qtdMercado : null},
+  {k: 'pctPuPar',  l: '% PU par',        f: b => b.pctPuPar == null ? '—' : nbr(b.pctPuPar, 1) + '%', s: b => b.pctPuPar},
   {k: 'volMed20',  l: 'Vol. méd. 20d',   f: b => int0(b.volMed20),     s: b => b.volMed20},
   {k: 'isento',    l: 'IR',              f: b => b.isento ? '<span class="ir">Isenta</span>' : '<span class="muted">—</span>', s: b => b.isento ? 1 : 0}
 ];
